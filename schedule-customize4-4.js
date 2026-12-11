@@ -233,8 +233,12 @@
   #schedule-root .form-group input[type="date"],
   #schedule-root .form-group input[type="time"]{min-width:0;}
   /* 開始時間/終了時間の行で、終了時間ラベルの注釈テキストが折り返して2行になり
-     入力欄が開始時間より下にズレてしまう不具合の修正：両ラベルの高さを揃える */
-  #schedule-root .sc-time-row label{min-height:2.3em;}
+     入力欄が開始時間より下にズレてしまう不具合の修正（v4-5で方式変更）：
+     旧方式（ラベルにmin-heightを付けて揃える）は折り返し時の行高がmin-heightを超えて
+     わずかにズレが残っていたため、注釈「空欄=+3h自動」をラベル内から入力欄の下へ移動。
+     両ラベルとも必ず1行になるので、入力欄の高さが確実に揃う。
+     （モーダルは#schedule-root外に置かれるため、プレフィックスなしのセレクタも併記） */
+  #schedule-root .sc-time-hint,.sc-time-hint{display:block;font-size:.62rem;color:var(--text-dim);margin-top:3px;line-height:1.3;font-weight:normal;}
   #schedule-root .checkbox-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:180px;overflow-y:auto;}
   #schedule-root .checkbox-item{display:flex;align-items:center;gap:5px;cursor:pointer;padding:3px 5px;border-radius:4px;transition:background .15s;font-size:.72rem;}
   #schedule-root .checkbox-item:hover{background:rgba(128,128,128,.08);}
@@ -486,6 +490,18 @@
   /* Mobile / 大型タッチディスプレイ（スマホ判定される環境含む） */
   @media(max-width:760px),(hover:none) and (pointer:coarse){
     #schedule-root .sc-app{grid-template-columns:1fr;height:auto;}
+
+    /* v4-5：上部の設定エリア（ヘッダー：AUTO ON/OFF・全画面ボタン等）を常に表示。
+     * モバイルではページ全体がスクロールするため、ヘッダーをposition:stickyで上端に固定する。
+     * #schedule-root の overflow:hidden はスクロールコンテナ扱いになり sticky が効かなく
+     * なるので、モバイル時のみ overflow:clip（非対応ブラウザは visible）に切り替える。
+     * 日別の月見出し・月表示の曜日行はヘッダーの真下に固定されるよう、ヘッダーの実測高さ
+     * （JSで --sc-header-h にセット）だけ top をずらす。全画面時は .main 内スクロールのため対象外。 */
+    #schedule-root{overflow:visible;overflow:clip;}
+    #schedule-root header{position:sticky;top:0;z-index:700;}
+    #schedule-root:not(.sc-fullscreen) .month-separator,
+    #schedule-root:not(.sc-fullscreen) .cal-dow{top:var(--sc-header-h,0px);}
+    #schedule-root:not(.sc-fullscreen) .day-row{scroll-margin-top:calc(var(--sc-header-h,0px) + 48px);}
 
     /* 登録エリア＝左側からスライドインするドロワーに変更（横位置スマホ・大型ディスプレイ向け） */
     #schedule-root .sidebar{
@@ -813,7 +829,7 @@
         <div class="form-group"><label>現場名 / 行事名</label><input type="text" id="sc-formSite" placeholder="〇〇工事・〇〇会議"></div>
         <div class="form-row2 sc-time-row">
           <div class="form-group"><label>開始時間</label><input type="time" id="sc-formTime"></div>
-          <div class="form-group"><label>終了時間 <span style="font-size:.62rem;color:var(--text-dim);">（空欄=+3h自動）</span></label><input type="time" id="sc-formEndTime"></div>
+          <div class="form-group"><label>終了時間</label><input type="time" id="sc-formEndTime"><span class="sc-time-hint">※空欄=開始+3h自動</span></div>
         </div>
         <div class="form-group"><label>備考</label><textarea id="sc-formNotes" placeholder="補足・注意事項など"></textarea></div>
         <div class="form-group"><label>参加者</label><div class="checkbox-grid" id="sc-checkboxGrid"></div></div>
@@ -849,7 +865,7 @@
       </div>
       <div class="sc-modal-row2 sc-time-row" id="sc-modalTimeRow">
         <div class="sc-modal-field"><label>🕐 開始時間</label><input type="time" id="sc-modalTimeInput"></div>
-        <div class="sc-modal-field"><label>🕐 終了時間 <span style="font-size:.62rem;color:var(--text-dim);">（空欄=+3h自動）</span></label><input type="time" id="sc-modalEndTimeInput"></div>
+        <div class="sc-modal-field"><label>🕐 終了時間</label><input type="time" id="sc-modalEndTimeInput"><span class="sc-time-hint">※空欄=開始+3h自動</span></div>
       </div>
       <div class="sc-modal-field viewer-only" id="sc-viewerTimeField"><label>🕐 時間</label><div class="sc-modal-date-display" id="sc-viewerTime"></div></div>
       <div class="sc-modal-field"><label>👷 参加メンバー</label>
@@ -1280,6 +1296,19 @@
     try { localStorage.setItem(ZOOM_KEY, String(z)); } catch (e) {}
   }
 
+  /* v4-5：モバイル/タブレットでヘッダーを常時表示（sticky）にする際、
+   * 月見出し・曜日行をヘッダーの真下に固定するため実測高さをCSS変数へ渡す。
+   * ヘッダーは画面幅で折り返し行数が変わるので ResizeObserver で追従する。 */
+  function initStickyHeaderHeight() {
+    const root = document.getElementById('schedule-root');
+    const header = root ? root.querySelector('header') : null;
+    if (!root || !header) return;
+    const update = () => root.style.setProperty('--sc-header-h', header.offsetHeight + 'px');
+    update();
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(update).observe(header);
+    else window.addEventListener('resize', update);
+  }
+
   function initViewerZoom() {
     const btnIn  = document.getElementById('sc-zoomIn');
     const btnOut = document.getElementById('sc-zoomOut');
@@ -1501,6 +1530,7 @@
       const first = missing[0], last = missing[missing.length - 1];
       await loadMonthRange(first.y, first.m, last.y, last.m);
     }
+    dailyForceJump = true; // v4-5：月移動・今日・ビュー切替は従来どおり今日（月初）へ移動
     renderMain();
     // バックグラウンドで表示漏れチェック（レンダリングをブロックしない）
     verifyCurrentView().catch(e => console.error('[verify]', e));
@@ -2525,6 +2555,57 @@
 
   /* 日別ビューの描画世代（再描画時に古いセンチネル処理を無効化するため） */
   let dailyRenderGen = 0;
+  /* v4-5：日別ビューのスクロール位置維持
+   * 以前は renderDaily() が呼ばれるたび（登録・編集・削除・自動更新など）に今日の行へ
+   * スクロールしていたため、先の日付で作業すると表示が今日へ戻ってしまっていた。
+   * 同じ月を再描画する場合は「画面上端に見えていた日付行」を基準に位置を復元する。
+   * 前月/翌月/今日ボタン・ビュー切替（navigateAndRender経由）と初回表示だけは従来どおり今日へ移動。 */
+  let dailyForceJump = false;   // true の時は次回描画で今日（または月初）へ移動
+  let dailyLastKey   = '';      // 直前に描画した日別ビューの基準月
+
+  /* 日別ビューを実際にスクロールしている要素（.main または ページ側の祖先）を返す */
+  function getDailyScroller(main) {
+    if (getDailyScrollRoot(main)) return main;
+    let el = main.parentElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+      const oy = window.getComputedStyle(el).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return el;
+      el = el.parentElement;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+
+  /* 画面上端付近に見えている日付行と、その画面上の位置を記録する */
+  function captureDailyAnchor(main) {
+    const rows = main.querySelectorAll('.daily-view .day-row[data-date]');
+    if (!rows.length) return null;
+    const scroller = getDailyScroller(main);
+    const isDoc = scroller === document.scrollingElement || scroller === document.documentElement;
+    let topLine = isDoc ? 0 : scroller.getBoundingClientRect().top;
+    // モバイルの固定ヘッダー分だけ基準線を下げる（ヘッダーの裏に隠れた行を基準にしない）
+    if (isDoc) {
+      const h = parseFloat(getComputedStyle(document.getElementById('schedule-root') || document.body).getPropertyValue('--sc-header-h')) || 0;
+      topLine += h;
+    }
+    for (const r of rows) {
+      const rect = r.getBoundingClientRect();
+      if (rect.bottom > topLine) return { date: r.dataset.date, top: rect.top };
+    }
+    return null;
+  }
+
+  /* 記録した日付行が同じ画面位置に来るようにスクロールを戻す */
+  function restoreDailyAnchor(main, wrap, anchor) {
+    if (!anchor) return false;
+    const row = wrap.querySelector(`.day-row[data-date="${anchor.date}"]`);
+    if (!row) return false;
+    const delta = row.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) >= 1) {
+      const scroller = getDailyScroller(main);
+      scroller.scrollTop = scroller.scrollTop + delta;
+    }
+    return true;
+  }
   /* 日別ビューの自動追記上限（currentMonth + N ヶ月まで）。暴走時の安全装置 */
   const DAILY_MAX_END_OFFSET = 12;
 
@@ -2580,7 +2661,14 @@
     const main = document.getElementById('sc-mainArea');
     if (!main) return;
     const gen = ++dailyRenderGen;
-    main.innerHTML = '';
+
+    // v4-5：同じ月の再描画（登録・編集・削除・フィルター変更・自動更新など）は位置を維持
+    const key = `${currentYear}-${currentMonth}`;
+    const keepScroll = !dailyForceJump && dailyLastKey === key && !!main.querySelector('.daily-view');
+    const anchor = keepScroll ? captureDailyAnchor(main) : null;
+    dailyForceJump = false;
+    dailyLastKey = key;
+
     const wrap = document.createElement('div'); wrap.className = 'daily-view';
 
     for (let offset = -1; offset <= dailyRenderEndOffset; offset++) {
@@ -2588,7 +2676,19 @@
       appendMonthToDailyWrap(wrap, shifted.y, shifted.m);
     }
 
+    // 中身を組み立ててから差し替える（空の状態でレイアウトされてスクロール位置が
+    // 0 に戻されるのを防ぐ）
+    main.innerHTML = '';
     main.appendChild(wrap);
+
+    // 位置を復元できた場合は今日へのスクロールをせず、センチネル設置のみ行う
+    if (keepScroll && restoreDailyAnchor(main, wrap, anchor)) {
+      setTimeout(() => {
+        if (gen !== dailyRenderGen) return;
+        attachDailySentinel(main, wrap, gen);
+      }, 300);
+      return;
+    }
 
     // 今日の行にスクロール → スクロール確定後にセンチネルを設置
     // （先に設置すると、スクロール前の位置でセンチネルが交差判定され
@@ -3019,7 +3119,14 @@
       const ev = { id: eventIdCounter++, kintoneId: null, startDate, endDate: endDate || startDate, site, startTime: time || '', staff, notes, type, creatorCode: loginUser.code, creatorOrg: cs ? cs.org : '' };
       events.push(ev);
       const d = new Date(startDate + 'T00:00:00');
-      if (d.getFullYear() !== currentYear || d.getMonth() !== currentMonth) { currentYear = d.getFullYear(); currentMonth = d.getMonth(); }
+      // v4-5：日別ビューで、登録日が今表示している範囲内なら基準月を変えない
+      //（基準月が変わると再描画で今日へジャンプしてしまうため。スクロール位置を維持する）
+      let inDailyRange = false;
+      if (currentView === 'day') {
+        const diff = (d.getFullYear() - currentYear) * 12 + (d.getMonth() - currentMonth);
+        inDailyRange = diff >= -1 && diff <= dailyRenderEndOffset;
+      }
+      if (!inDailyRange && (d.getFullYear() !== currentYear || d.getMonth() !== currentMonth)) { currentYear = d.getFullYear(); currentMonth = d.getMonth(); }
       document.getElementById('sc-formSite').value    = '';
       document.getElementById('sc-formTime').value    = '';
       document.getElementById('sc-formEndTime').value = '';
@@ -3153,6 +3260,9 @@
 
     /* 拡大縮小コントロール初期化（閲覧専用ページに加え、kintoneを直接スマホ/タッチ判定環境で開いた場合も有効） */
     initViewerZoom();
+
+    /* v4-5：ヘッダー高さを --sc-header-h に反映（モバイルの固定ヘッダー用） */
+    initStickyHeaderHeight();
 
     /* 初期描画 */
     renderOrgFilter();
